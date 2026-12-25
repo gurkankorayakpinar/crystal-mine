@@ -1,4 +1,4 @@
-const W = 40, H = 24, T = 32, TICK = 125;
+const W = 51, H = 27, T = 32, TICK = 125;
 const EMPTY = 0, DIRT = 1, WALL = 2, CHIP = 3, ROCK = 4, GEM = 5, BOMB = 6, PLAYER = 7, EXIT = 8, ENEMY = 9, BOOM = 10;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const STYLES = ["Mağara", "Odalar", "Şeritler", "Adalar", "Halkalar", "Labirent"];
@@ -34,7 +34,7 @@ const build = [
         }
     },
     function islands() {
-        for (let n = ri(18, 26); n; n--) {
+        for (let n = ri(28, 40); n; n--) {
             const x = ri(2, W - 6), y = ri(2, H - 5), w = ri(2, 5), h = ri(1, 3), m = rnd() < .6 ? CHIP : WALL;
             for (let a = 0; a < w; a++)for (let b = 0; b < h; b++)set(x + a, y + b, m);
         }
@@ -98,6 +98,36 @@ const SFX = {
 };
 function flush() { if (ac && !muted) for (const n of sounds) SFX[n](); sounds.clear() }
 
+// Carves one enemy lair at a random spot: a corridor, an L-shaped tunnel or a small room.
+// Returns how many enemies moved in (0 if it did not fit).
+function nest(pockets, left) {
+    const kind = ri(0, 3), x = ri(1, W - 2), y = ri(1, H - 2), cells = [];
+    const line = (x, y, d, len) => { for (let k = 0; k < len; k++)cells.push([x + DX[d] * k, y + DY[d] * k, d]) };
+    if (kind === 0) line(x, y, 1, ri(6, 12));
+    else if (kind === 1) line(x, y, 2, ri(4, 8));
+    else if (kind === 2) {
+        const d = rnd() < .5 ? 1 : 3, a = ri(4, 7); line(x, y, d, a);
+        line(x + DX[d] * (a - 1), y + (rnd() < .5 ? 1 : -1), 0, 1);
+        const e = cells[a][1] > y ? 2 : 0; cells[a][2] = e; line(cells[a][0], cells[a][1] + DY[e], e, ri(2, 4));
+    } else { const w = ri(4, 6), h = ri(3, 4); for (let b = 0; b < h; b++)line(x, y + b, 1, w) }
+    for (const [cx, cy] of cells) {
+        if (!inside(cx, cy) || Math.abs(cx - px) + Math.abs(cy - py) < 10) return 0;
+        if (g[I(cx, cy)] === WALL || g[I(cx, cy)] === CHIP) return 0;
+        // keep a gap between lairs so they stay separate
+        for (let a = -1; a <= 1; a++)for (let b = -1; b <= 1; b++)if (pockets.has(I(cx + a, cy + b))) return 0;
+    }
+    for (const [cx, cy] of cells) { set(cx, cy, EMPTY); pockets.add(I(cx, cy)) }
+    for (const [cx, cy] of cells) if (falls(g[I(cx, cy - 1)])) set(cx, cy - 1, DIRT);
+    const k = ri(0, cells.length - 1), spots = [cells[k]];
+    // now and then two share a lair: side by side, or with one tile between them
+    if (left > 1 && rnd() < .25) {
+        const other = cells[k + ri(1, 2)];
+        if (other) spots.push(other);
+    }
+    for (const [cx, cy, d] of spots) { set(cx, cy, ENEMY); dir[I(cx, cy)] = rnd() < .5 ? d : (d + 2) % 4 }
+    return spots.length;
+}
+
 function generate() {
     rnd = mulberry(seed); state = "gen";
     const s = style;
@@ -109,7 +139,7 @@ function generate() {
         const free = [];
         for (let i = 0; i < g.length; i++)if (g[i] === DIRT) free.push(i);
         for (let i = free.length - 1; i > 0; i--) { const j = ri(0, i);[free[i], free[j]] = [free[j], free[i]] }
-        for (const [v, n] of [[ROCK, ri(30, 100)], [BOMB, ri(5, 15)], [GEM, ri(10, 40)], [EMPTY, Math.round(free.length * .02)]])
+        for (const [v, n] of [[ROCK, ri(40, 125)], [BOMB, ri(7, 19)], [GEM, ri(20, 40)], [EMPTY, Math.round(free.length * ri(5, 10) / 100)]])
             for (let k = 0; k < n && free.length; k++)g[free.pop()] = v;
         px = ri(2, 7); py = ri(2, 5);
         for (let a = -1; a <= 1; a++)for (let b = -1; b <= 1; b++)set(px + a, py + b, DIRT);
@@ -117,18 +147,9 @@ function generate() {
         state = "gen";
         for (let n = 0; n < 60; n++) { tick++; physics() }
         if (g[I(px, py)] !== PLAYER) continue;
-        const pockets = new Set();
-        let foes = 5;
-        for (let n = 0; n < 1000 && foes; n++) {
-            const x = ri(2, W - 6), y = ri(2, H - 4);
-            if (Math.abs(x - px) + Math.abs(y - py) < 14) continue;
-            let ok = true;
-            for (let a = -1; a <= 3; a++)for (let b = -1; b <= 2; b++)if (pockets.has(I(x + a, y + b))) ok = false;
-            if (!ok) continue;
-            for (let a = 0; a < 3; a++)for (let b = 0; b < 2; b++) { set(x + a, y + b, EMPTY); pockets.add(I(x + a, y + b)) }
-            for (let a = 0; a < 3; a++)if (g[I(x + a, y - 1)] === ROCK || g[I(x + a, y - 1)] === BOMB || g[I(x + a, y - 1)] === GEM) set(x + a, y - 1, DIRT);
-            set(x, y, ENEMY); dir[I(x, y)] = 1; foes--;
-        }
+        const pockets = new Set(), total = ri(5, 10);
+        let foes = total;
+        for (let n = 0; n < 3000 && foes; n++) foes -= nest(pockets, foes);
         for (let n = 0; n < 30; n++) { tick++; physics() }
         if (g[I(px, py)] !== PLAYER) continue;
         const seen = new Map([[I(px, py), 0]]), q = [I(px, py)]; let gems = 0;
@@ -141,9 +162,11 @@ function generate() {
         }
         const count = v => g.reduce((n, c) => n + (c === v), 0);
         const within = (v, lo, hi) => { const n = count(v); return n >= lo && n <= hi };
-        if (gems < 10 || q.length < 180 || !within(ENEMY, 5, 5) || !within(ROCK, 30, 100) || !within(BOMB, 5, 15) || !within(GEM, 10, 40)) continue;
+        if (g[q[q.length - 1]] === GEM) continue; // the exit must not swallow a gem
+        const need70 = Math.ceil(count(GEM) * 7 / 10);
+        if (gems < need70 || q.length < 180 || !within(ENEMY, total, total) || !within(ROCK, 40, 125) || !within(BOMB, 7, 19) || !within(GEM, 20, 40)) continue;
         exitPos = q[q.length - 1]; g[exitPos] = EXIT;
-        need = ri(Math.ceil(gems * .5), Math.floor(gems * .8));
+        need = need70;
         return true;
     }
     return false;
@@ -157,7 +180,21 @@ function start(newMap) {
     } else generate();
     anim = []; sounds.clear();
     got = 0; state = "play"; queued = -1;
+    pausedAt = 0; pauseLabel();
     hud();
+}
+
+let pausedAt = 0;
+function pauseLabel() { document.getElementById("pause").textContent = pausedAt ? "Devam (P)" : "Duraklat (P)" }
+function togglePause() {
+    const now = performance.now();
+    if (!pausedAt) { pausedAt = now; held.length = 0; queued = -1 }
+    else {
+        const gap = now - pausedAt; pausedAt = 0;
+        for (const a of anim) if (a) a.t0 += gap;
+        endAt += gap;
+    }
+    pauseLabel();
 }
 
 function falls(v) { return v === ROCK || v === GEM || v === BOMB }
@@ -207,18 +244,26 @@ function physics() {
 }
 
 function enemies() {
-    const list = [];
+    const list = [], moved = new Set();
     for (let i = 0; i < g.length; i++)if (g[i] === ENEMY) list.push(i);
     for (const i of list) {
-        if (g[i] !== ENEMY) continue;
-        const x = i % W, y = i / W | 0, d = dir[i];
-        const left = (d + 3) % 4;
-        const at = k => g[i + DX[k] + DY[k] * W];
-        // Only a head-on move hurts: passing beside the player is safe.
-        if (at(d) === PLAYER) { explode(px, py); continue }
-        if (at(left) === EMPTY) { const j = i + DX[left] + DY[left] * W; g[j] = ENEMY; dir[j] = left; g[i] = EMPTY; mark(j, i, TICK * 2) }
-        else if (at(d) === EMPTY) { const j = i + DX[d] + DY[d] * W; g[j] = ENEMY; dir[j] = d; g[i] = EMPTY; mark(j, i, TICK * 2) }
-        else dir[i] = (d + 1) % 4;
+        if (g[i] !== ENEMY || moved.has(i)) continue;
+        const d = dir[i], left = (d + 3) % 4, right = (d + 1) % 4, back = (d + 2) % 4;
+        const to = k => i + DX[k] + DY[k] * W, at = k => g[to(k)];
+        const pick = list => list[Math.random() * list.length | 0];
+        const sides = [left, right].filter(k => at(k) === EMPTY);
+        // a real side opening (a tunnel mouth), not just more open space
+        const openings = sides.filter(k => g[to(k) - DX[d] - DY[d] * W] !== EMPTY);
+        let n;
+        // Go straight; sometimes turn into a side tunnel. With the player ahead, a side tunnel wins.
+        if (at(d) === PLAYER) n = openings.length ? pick(openings) : d;
+        else if (at(d) === EMPTY) n = openings.length && Math.random() < .5 ? pick(openings) : d;
+        else if (sides.length) n = pick(sides);
+        else n = at(back) === EMPTY ? back : [left, right, back].find(k => at(k) === PLAYER);
+        if (n === undefined) continue;
+        // Only the enemy's real next step can hurt: passing beside the player is safe.
+        if (at(n) === PLAYER) { explode(px, py); continue }
+        const j = to(n); g[j] = ENEMY; dir[j] = n; g[i] = EMPTY; moved.add(j); mark(j, i, TICK * 2);
     }
 }
 
@@ -244,7 +289,8 @@ function win() { level++; held.length = 0; start(true); camX = camY = 0; acc = 0
 
 function hud() {
     lv.textContent = level;
-    gem.textContent = got + " / " + need + (got >= need ? " · çıkış açık" : "");
+    map.textContent = STYLES[style];
+    gem.textContent = got + " / " + need + (got >= need ? " · Kapı açıldı." : "");
 }
 
 const held = []; let queued = -1, space = false;
@@ -256,9 +302,10 @@ addEventListener("keydown", e => {
     unlock();
     if (e.code in KEYS) { e.preventDefault(); if (!e.repeat) press(KEYS[e.code]) }
     else if (e.code === "Space") { e.preventDefault(); space = true }
+    else if (e.code === "KeyP") { if (!e.repeat) togglePause() }
     else if (e.code === "KeyR") start(false);
     else if (e.code === "KeyN") start(true);
-    else if (e.code === "Escape") { e.preventDefault(); if (!e.repeat) selfDestruct() }
+    else if (e.code === "Escape") { e.preventDefault(); if (!e.repeat && !pausedAt) selfDestruct() }
     else if (e.code === "KeyM") toggleMute();
 });
 addEventListener("keyup", e => { if (e.code in KEYS) release(KEYS[e.code]); if (e.code === "Space") space = false });
@@ -273,14 +320,26 @@ function toggleMute() { muted = !muted; try { localStorage.setItem("km-mute", mu
 soundBtn.onclick = () => { soundBtn.blur(); toggleMute() }; soundLabel();
 snap.onclick = () => { space = !space; snap.classList.toggle("on", space) };
 document.getElementById("new").onclick = e => { e.target.blur(); start(true) };
-document.getElementById("boom").onclick = e => { e.target.blur(); selfDestruct() };
+document.getElementById("boom").onclick = e => { e.target.blur(); if (!pausedAt) selfDestruct() };
+document.getElementById("pause").onclick = e => { e.target.blur(); togglePause() };
 
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 const S = 2;
 let camX = 0, camY = 0, vw = 30, vh = 18;
+// Fixed-size game window; the camera scrolls over the rest of the map.
+// It only gets smaller if the browser window cannot hold it. Tiles keep their size.
+const VIEW_W = 1394, VIEW_H = 738, TILE_PX = 41; // 34 x 18 tiles
 function resize() {
-    vw = innerWidth < 600 ? 15 : 30; vh = innerWidth < 600 ? 13 : 18;
-    cv.width = vw * T * S; cv.height = vh * T * S;
+    const small = innerWidth < 600;
+    const parts = ["hud", "wrap", "help", "pad"].map(id => document.getElementById(id));
+    const set = w => parts.forEach(p => p.style.maxWidth = w);
+    if (small) { set(""); vw = 15; vh = 13; cv.width = vw * T * S; cv.height = vh * T * S; return }
+    const wide = Math.min(VIEW_W, innerWidth - 24);
+    set(wide + 4 + "px");
+    const others = [parts[0], parts[2], parts[3]].reduce((n, p) => n + (p.offsetHeight ? p.offsetHeight + 8 : 0), 0);
+    const high = Math.min(VIEW_H, Math.max(200, innerHeight - others - 24));
+    vw = wide / TILE_PX; vh = high / TILE_PX;
+    cv.width = Math.round(vw * T * S); cv.height = Math.round(vh * T * S);
 }
 addEventListener("resize", resize); resize();
 
@@ -309,11 +368,15 @@ const wall = sprite(c => {
     for (const x of [8, 24]) for (const y of [8, 24]) { circle(c, "#222b3b", x + .5, y + .8, 2.2); circle(c, "#c6d3e6", x, y, 1.6) }
 });
 const chip = sprite(c => {
-    for (let k = 0; k < 4; k++) { const p = 6 + k * 6; box(c, "#e8c060", 0, p, 4, 3); box(c, "#e8c060", 28, p, 4, 3); box(c, "#e8c060", p, 0, 3, 4); box(c, "#e8c060", p, 28, 3, 4) }
-    rbox(c, linear(c, 3, 3, 29, 29, "#4cc48c", "#1f7a54", "#0f4330"), 3, 3, 26, 26, 4);
-    c.strokeStyle = "#8ff0c0"; c.lineWidth = 1; c.beginPath(); c.moveTo(6, 11); c.lineTo(10, 11); c.lineTo(10, 7); c.moveTo(26, 21); c.lineTo(22, 21); c.lineTo(22, 25); c.stroke();
-    rbox(c, linear(c, 10, 10, 22, 22, "#34414a", "#0e1418"), 10, 10, 12, 12, 2);
-    circle(c, "#8ff0c0", 13, 13, 1.2);
+    // rounded cut stone: the soft corners show why things roll off it
+    rbox(c, "#050705", .5, .5, 31, 31, 8);
+    rbox(c, linear(c, 4, 2, 28, 30, "#4a5440", "#2e3729", "#181e17"), 2, 2, 28, 28, 7);
+    rbox(c, linear(c, 6, 5, 26, 27, "#333c2d", "#20271d"), 5, 5, 22, 22, 5);
+    speckle(c, 16, ["#0002", "#fff2", "#0003"], .5, 1.4);
+    speckle(c, 7, ["#6f7d4488", "#56663588"], 1, 2.4); // moss
+    c.lineCap = "round"; c.lineWidth = 1.2;
+    c.strokeStyle = "#0d110c"; c.beginPath(); c.moveTo(5, 18); c.lineTo(11, 16); c.lineTo(15, 19); c.moveTo(22, 5); c.lineTo(20, 10); c.lineTo(23, 13); c.stroke();
+    c.strokeStyle = "#8d9a7666"; c.beginPath(); c.moveTo(9, 3.5); c.lineTo(22, 3.5); c.moveTo(3.5, 9); c.lineTo(3.5, 20); c.stroke();
 });
 const rock = sprite(c => {
     circle(c, radial(c, 16, 16, 15.5, "#e8e2d8", "#9a928a", "#3d3835"), 16, 16, 15);
@@ -374,7 +437,6 @@ function tile(v, X, Y, i, t, moving) {
         const a = t / 170; glow(cx, cy, 24, "#d65cff55");
         for (let k = 0; k < 4; k++) { const q = a + k * Math.PI / 2; poly(c, [[cx, cy], [cx + Math.cos(q) * 16, cy + Math.sin(q) * 16], [cx + Math.cos(q + 1) * 9, cy + Math.sin(q + 1) * 9]], k % 2 ? "#e58bff" : "#b33be0") }
         circle(c, radial(c, cx, cy, 9, "#9a48bd", "#2b0a3a"), cx, cy, 9);
-        circle(c, "#ffef5e", cx - 3.5, cy - 1, 2.4); circle(c, "#ffef5e", cx + 3.5, cy - 1, 2.4); circle(c, "#200", cx - 3.5, cy - 1, 1); circle(c, "#200", cx + 3.5, cy - 1, 1);
     }
 }
 
@@ -387,7 +449,7 @@ function offset(i, now) {
 }
 
 function draw(t) {
-    const now = performance.now();
+    const now = pausedAt || performance.now();
     const clamp = (v, m) => Math.max(0, Math.min(m, v));
     const [ax, ay] = g[I(px, py)] === PLAYER ? offset(I(px, py), now) : [0, 0];
     const tx = clamp(px * T + ax - (vw / 2 - .5) * T, (W - vw) * T), ty = clamp(py * T + ay - (vh / 2 - .5) * T, (H - vh) * T);
@@ -410,12 +472,17 @@ function draw(t) {
         for (let k = 0; k < 5; k++) { const q = k * 1.26 + i, d = (5 - life) * 6; circle(ctx, "#ffb03a", x + Math.cos(q) * d, y + Math.sin(q) * d, life * .6) }
     }
     ctx.globalCompositeOperation = "source-over";
+    if (pausedAt) {
+        box(ctx, "#000a", 0, 0, vw * T, vh * T);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 40px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("Duraklatıldı", vw * T / 2, vh * T / 2);
+    }
 }
 
 let last = performance.now(), acc = 0;
 function loop(t) {
-    const dt = Math.min(t - last, 500); last = t; acc += dt;
-    while (acc >= TICK) {
+    const dt = Math.min(t - last, 500); last = t; if (!pausedAt) acc += dt;
+    while (!pausedAt && acc >= TICK) {
         acc -= TICK;
         tick++;
         if (state === "play") {
@@ -425,9 +492,9 @@ function loop(t) {
         physics(); if (tick % 2 === 0) enemies();
         hud();
     }
-    if (state === "dead" && t - endAt > 1200) { held.length = 0; start(false) }
+    if (!pausedAt && state === "dead" && t - endAt > 1200) { held.length = 0; start(false) }
     flush();
-    draw(t);
+    draw(pausedAt || t);
     requestAnimationFrame(loop);
 }
 start(true);
