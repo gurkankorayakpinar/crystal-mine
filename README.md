@@ -6,7 +6,7 @@
 
 - Haritalar rastgele bir şekilde oluşturulmakta olup, 6 farklı harita biçimi (cave, rooms, stripes, islands, rings, maze) bulunmaktadır.
 
-- Rastgele oluşturulan haritanın "ilerlemeye müsait" olup olmadığını kontrol etmek amacıyla BFS (Breadth-First Search) algoritması kullanılmaktadır.
+- Rastgele oluşturulan haritaların "ilerlemeye müsait" olup olmadığı, BFS (Breadth-First Search) algoritması ile kontrol edilmektedir.
 
 - Mevcut haritayı değiştirmek mümkündür.
 
