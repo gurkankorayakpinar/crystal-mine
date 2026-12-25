@@ -1,8 +1,10 @@
 # Crystal Mine
 
-- Haritalar rastgele bir şekilde oluşturulmakta olup, 6 farklı harita biçimi bulunmaktadır.
+- Haritalar rastgele bir şekilde oluşturulmakta olup, 6 farklı harita biçimi (cave, rooms, stripes, islands, rings, maze) bulunmaktadır.
 
 - Rastgele oluşturulan haritanın "ilerlemeye müsait" olup olmadığını kontrol etmek amacıyla BFS (Breadth-First Search) algoritması kullanılmaktadır.
+
+- Mevcut haritayı değiştirmek mümkündür.
 
 - Oyun alanı 51 x 27 kare olup, görüş alanı (viewport) ise 34 x 18 kare olarak ayarlanmıştır.
 
@@ -10,6 +12,6 @@
 
 - Sağında veya solunda toprak bulunmayan kaya parçaları, kristaller ve bombalar üst üste duramazlar.
 
-- Oyundaki metal levhaların köşesinde duran nesneler düşmezken, koyu yeşil renkteki taş parçalarının köşesinde duranlar ise düşmektedir.
+- Oyundaki toprağın ve metal levhaların köşesinde duran nesneler düşmezken, koyu yeşil renkteki taş parçalarının köşesinde duranlar ise düşmektedir.
 
 - Oyunda süre sınırı bulunmamakta olup, can hakkı da sınırsızdır.
