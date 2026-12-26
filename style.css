@@ -102,3 +102,77 @@ canvas {
         display: flex
     }
 }
+
+[hidden] {
+    display: none !important
+}
+
+#badges {
+    display: flex;
+    gap: 8px
+}
+
+#badges canvas {
+    width: 52px;
+    height: 52px
+}
+
+#menu {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    overflow: auto;
+    padding: 16px;
+    background: #0c0f14ee
+}
+
+#menu-box {
+    margin: auto;
+    width: 100%;
+    max-width: 320px;
+    text-align: center
+}
+
+#menu h1 {
+    color: #5ff0d0;
+    margin-bottom: 18px
+}
+
+#menu-main,
+#menu-new,
+#menu-saved,
+#save-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px
+}
+
+#save-list {
+    max-height: 50vh;
+    overflow-y: auto
+}
+
+#menu button,
+#nick {
+    padding: 10px 12px;
+    flex-shrink: 0;
+    touch-action: manipulation
+}
+
+#nick {
+    font: inherit;
+    color: #dbe4ee;
+    background: #05070a;
+    border: 1px solid #3a475a;
+    border-radius: 6px;
+    text-align: center;
+    user-select: text;
+    -webkit-user-select: text
+}
+
+#menu-msg {
+    min-height: 20px;
+    margin-top: 12px;
+    color: #8fa0b5
+}

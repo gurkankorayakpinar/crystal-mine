@@ -18,6 +18,14 @@
 
 - Oyundaki toprağın ve metal levhaların köşesinde duran nesneler düşmezken, koyu yeşil renkteki taş parçalarının köşesinde duranlar ise düşmektedir.
 
-- Oyunda zorluk seviyesi sabit bırakılmıştır.
+- Metal levhalar bomba ile yok edilemez, diğer nesneler ise bomba ile yok edilebilir.
+
+- Oyunda "achievement" sistemi mevcuttur.
+
+- Oyunun zorluk seviyesi sabit bırakılmıştır.
 
 - Oyunda süre sınırı bulunmamakta olup, can hakkı da sınırsızdır.
+
+- Oyuna "otomatik save" sistemi getirilmiş, ayrıca save dosyasının download ve upload edilebilmesi sağlanmıştır.
+
+- Farklı oyuncuların farklı profiller ile oynayabilmeleri mümkündür.

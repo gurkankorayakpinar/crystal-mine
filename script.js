@@ -3,6 +3,9 @@ const EMPTY = 0, DIRT = 1, WALL = 2, CHIP = 3, ROCK = 4, GEM = 5, BOMB = 6, PLAY
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const STYLES = ["Mağara", "Odalar", "Şeritler", "Adalar", "Halkalar", "Labirent"];
 let g, st, dir, rnd, level = 1, seed, style = -1, px, py, need, got, state, exitPos, tick = 0;
+let inMenu = true, active = null; // kayıt sistemi: menü açık mı, hangi oyuncu oynuyor
+const run = { gems: 0, kills: 0 }; // bu bölümde toplananlar; bölüm geçilmeden kayda eklenmez
+const total = kind => active ? active[kind] + run[kind] : 0;
 
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
 const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
@@ -86,14 +89,13 @@ function noise(freq, len, vol) {
     env(f, vol, at, len); n.start(at); n.stop(at + len);
 }
 const SFX = {
-    step: () => noise(500, .05, .12),
     dig: () => noise(2200, .09, .18),
     gem: () => { tone("sine", 1320, 1320, .09, .18); tone("sine", 1980, 1980, .18, .14, .06) },
     land: () => { tone("sine", 120, 45, .14, .45); noise(350, .1, .3) },
-    push: () => noise(250, .2, .4),
     boom: () => { noise(900, .7, .8); tone("sawtooth", 110, 30, .5, .3) },
     open: () => [523, 659, 784].forEach((f, i) => tone("square", f, f, .14, .08, i * .09)),
-    win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone("triangle", f, f, .22, .2, i * .11)),
+    win: () => [784, 659, 784, 1047].forEach((f, i) => tone("square", f, f, i < 3 ? .13 : .34, .09, i * .1)),
+    badge: () => { [784, 1047, 1319].forEach((f, i) => tone("triangle", f, f, .16, .22, i * .09)); tone("triangle", 1568, 1568, .6, .25, .27); tone("sine", 3136, 3136, .5, .08, .3) },
     die: () => [392, 294, 220, 147].forEach((f, i) => tone("sawtooth", f, f * .9, .22, .1, .15 + i * .14))
 };
 function flush() { if (ac && !muted) for (const n of sounds) SFX[n](); sounds.clear() }
@@ -181,6 +183,9 @@ function start(newMap) {
     anim = []; sounds.clear();
     got = 0; state = "play"; queued = -1;
     pausedAt = 0; pauseLabel();
+    run.gems = run.kills = 0; // ölünce ya da harita yeniden başlayınca bu bölümdekiler silinir
+    saveProgress();
+    drawBadges();
     hud();
 }
 
@@ -205,8 +210,9 @@ function explode(x, y) {
     const chain = [];
     for (let a = -1; a <= 1; a++)for (let b = -1; b <= 1; b++) {
         const X = x + a, Y = y + b, i = I(X, Y);
-        if (!inside(X, Y) || g[i] === EXIT) continue;
+        if (!inside(X, Y) || g[i] === EXIT || g[i] === WALL) continue; // metal plakalar yok edilemez
         if (g[i] === PLAYER) die();
+        if (!a && !b && g[i] === ENEMY && state !== "gen") addStat("kills");
         if ((a || b) && (g[i] === BOMB || g[i] === ENEMY)) chain.push([X, Y]);
         else { g[i] = BOOM; st[i] = 4; anim[i] = null }
     }
@@ -272,23 +278,24 @@ function movePlayer(d, snap) {
     if (d === 1 || d === 3) facing = d;
     const x = px + DX[d], y = py + DY[d], i = I(x, y), v = g[i], from = I(px, py);
     let go = false;
-    if (v === EMPTY) { go = !snap; if (go) sfx("step") }
-    else if (v === DIRT || v === GEM) { if (v === GEM) { got++; sfx("gem"); if (got === need) sfx("open") } else sfx("dig"); g[i] = EMPTY; st[i] = 0; go = !snap }
+    if (v === EMPTY) { go = !snap }
+    else if (v === DIRT || v === GEM) { if (v === GEM) { got++; addStat("gems"); sfx("gem"); if (got === need) sfx("open") } else sfx("dig"); g[i] = EMPTY; st[i] = 0; go = !snap }
     else if (v === EXIT) {
         if (got >= need && !snap) { g[from] = EMPTY; px = x; py = y; win(); return }
     } else if (v === ENEMY) { die(); explode(x, y); return }
     else if ((v === ROCK || v === BOMB) && !DY[d] && !snap && st[i] === 0 && g[i + DX[d]] === EMPTY) {
-        if (++pushing > 1) { g[i + DX[d]] = v; st[i + DX[d]] = 0; mark(i + DX[d], i, TICK); sfx("push"); g[i] = EMPTY; go = true; pushing = 0 }
+        if (++pushing > 1) { g[i + DX[d]] = v; st[i + DX[d]] = 0; mark(i + DX[d], i, TICK); g[i] = EMPTY; go = true; pushing = 0 }
         return go ? step(i, from, x, y) : 0;
     }
     pushing = 0;
     if (go) step(i, from, x, y);
 }
 function step(i, from, x, y) { g[i] = PLAYER; st[i] = 0; g[from] = EMPTY; mark(i, from, TICK); px = x; py = y }
-function win() { level++; held.length = 0; start(true); camX = camY = 0; acc = 0; last = performance.now(); sfx("win") }
+function win() { if (active) { active.gems += run.gems; active.kills += run.kills } level++; held.length = 0; start(true); camX = camY = 0; acc = 0; last = performance.now(); sfx("win") }
 
 function hud() {
     lv.textContent = level;
+    puan.textContent = total("gems") + total("kills") * 10; // kristal 1, düşman 10 puan
     map.textContent = STYLES[style];
     gem.textContent = got + " / " + need + (got >= need ? " · Kapı açıldı." : "");
 }
@@ -296,17 +303,22 @@ function hud() {
 const held = []; let queued = -1, space = false;
 function press(d) { if (!held.includes(d)) held.unshift(d); queued = d }
 function release(d) { const i = held.indexOf(d); if (i >= 0) held.splice(i, 1) }
-const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3, KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3 };
+const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 addEventListener("pointerdown", unlock);
 addEventListener("keydown", e => {
     unlock();
+    if (inMenu) { // menüde yalnızca M ve ESC oyuna döndürür (nickname yazarken M harftir)
+        if (active && !e.repeat && (e.code === "Escape" || (e.code === "KeyM" && e.target.id !== "nick"))) { e.preventDefault(); play(active) }
+        return;
+    }
     if (e.code in KEYS) { e.preventDefault(); if (!e.repeat) press(KEYS[e.code]) }
     else if (e.code === "Space") { e.preventDefault(); space = true }
     else if (e.code === "KeyP") { if (!e.repeat) togglePause() }
     else if (e.code === "KeyR") start(false);
     else if (e.code === "KeyN") start(true);
     else if (e.code === "Escape") { e.preventDefault(); if (!e.repeat && !pausedAt) selfDestruct() }
-    else if (e.code === "KeyM") toggleMute();
+    else if (e.code === "KeyM") { if (!e.repeat) openMenu() }
+    else if (e.code === "KeyS") { if (!e.repeat) toggleMute() }
 });
 addEventListener("keyup", e => { if (e.code in KEYS) release(KEYS[e.code]); if (e.code === "Space") space = false });
 addEventListener("blur", () => { held.length = 0; space = false });
@@ -315,7 +327,7 @@ for (const b of document.querySelectorAll("[data-d]")) {
     b.onpointerup = b.onpointerleave = b.onpointercancel = () => release(+b.dataset.d);
 }
 const soundBtn = document.getElementById("sound");
-function soundLabel() { soundBtn.textContent = muted ? "Ses: kapalı (M)" : "Ses: açık (M)" }
+function soundLabel() { soundBtn.textContent = muted ? "Ses: kapalı (S)" : "Ses: açık (S)" }
 function toggleMute() { muted = !muted; try { localStorage.setItem("km-mute", muted ? "1" : "0") } catch (e) { } soundLabel() }
 soundBtn.onclick = () => { soundBtn.blur(); toggleMute() }; soundLabel();
 snap.onclick = () => { space = !space; snap.classList.toggle("on", space) };
@@ -399,6 +411,44 @@ const bomb = sprite(c => {
 
 function glow(x, y, r, col) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, "#0000"); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2) }
 
+// Kapı: taş kemer; kapalıyken kırmızı kanatlar, açıkken mavi geçit
+const arch = (c, x, y, w, h) => { c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); c.lineTo(x + w, y + h); c.closePath() };
+const doorFrame = sprite(c => {
+    arch(c, 1, 0, 30, 32); c.fillStyle = linear(c, 0, 0, 32, 32, "#aab8ce", "#67768f", "#333e52"); c.fill();
+    arch(c, 5, 4, 22, 28); c.fillStyle = "#0b0f18"; c.fill();
+    c.strokeStyle = "#2a3344"; c.lineWidth = .9; c.beginPath();
+    for (const [a, b, d, e] of [[1, 16, 5, 16], [27, 16, 31, 16], [1, 24, 5, 24], [27, 24, 31, 24], [6, 4.5, 9, 8], [26, 4.5, 23, 8]]) { c.moveTo(a, b); c.lineTo(d, e) }
+    c.stroke();
+    poly(c, [[13, 0], [19, 0], [18, 5], [14, 5]], "#c9d6ea");
+    box(c, "#8b9bb4", 3, 30, 26, 2);
+});
+function drawDoor(X, Y, open, t) {
+    const c = ctx, cx = X + 16;
+    c.drawImage(floor[0], X, Y, T, T);
+    if (open) glow(cx, Y + 17, 30 + Math.sin(t / 220) * 5, "#3fa9ff77");
+    c.drawImage(doorFrame, X, Y, T, T);
+    c.save(); arch(c, X + 6, Y + 5, 20, 25); c.clip();
+    if (open) {
+        const p = c.createRadialGradient(cx, Y + 19, 1, cx, Y + 19, 15);
+        p.addColorStop(0, "#f2fdff"); p.addColorStop(.3, "#7fd8ff"); p.addColorStop(.65, "#2476e8"); p.addColorStop(1, "#0a1f66");
+        c.fillStyle = p; c.fillRect(X + 6, Y + 5, 20, 25);
+        c.strokeStyle = "#cdefffaa"; c.lineWidth = 1.2; c.lineCap = "round";
+        for (let k = 0; k < 3; k++) { const a = t / 300 + k * 2.09; c.beginPath(); c.arc(cx, Y + 19, 3.5 + k * 2.4, a, a + 1.8); c.stroke() }
+        for (let k = 0; k < 4; k++) { const q = (t / 900 + k / 4) % 1; circle(c, "#fff", X + 9 + k * 4.6, Y + 29 - q * 20, 1.1 * (1 - q)) }
+    } else {
+        box(c, linear(c, X + 6, Y, X + 26, Y, "#c23a45", "#8e1f2c", "#5c0f1a"), X + 6, Y + 5, 20, 25);
+        for (const x of [11, 21]) box(c, "#0003", X + x, Y + 5, 1, 25);
+        box(c, "#2a060b", cx - .6, Y + 5, 1.2, 25);
+        for (const y of [13, 25]) {
+            box(c, "#3b4252", X + 6, Y + y, 20, 2.4);
+            for (const x of [8.5, 13, 19, 23.5]) circle(c, "#c6d3e6", X + x, Y + y + 1.2, .8);
+        }
+        circle(c, "#f2b63c", cx, Y + 19.5, 3.6); circle(c, "#2a060b", cx, Y + 18.8, 1.2); box(c, "#2a060b", cx - .6, Y + 19, 1.2, 2.6);
+    }
+    c.restore();
+    circle(c, open ? "#8fe0ff" : "#ff5a66", cx, Y + 2.6, 1.6);
+}
+
 function tile(v, X, Y, i, t, moving) {
     const c = ctx, cx = X + 16, cy = Y + 16, put = s => c.drawImage(s, X, Y, T, T);
     if (v === DIRT) put(dirt[(i * 7 + (i / W | 0)) % 4]);
@@ -428,11 +478,7 @@ function tile(v, X, Y, i, t, moving) {
         rbox(c, "#c98a00", X + 5, Y + 8.5, 22, 3, 1.5);
         glow(cx + f * 8, Y + 6, 9, "#fffbe0cc"); circle(c, "#fff", cx + f * 5, Y + 6, 2.2);
     } else if (v === EXIT) {
-        const open = got >= need;
-        put(wall);
-        rbox(c, open ? linear(c, X, Y + 4, X, Y + 30, "#eaffd9", "#35d46a") : linear(c, X, Y + 4, X, Y + 30, "#7a2e35", "#2c1014"), X + 6, Y + 4, 20, 26, 8);
-        if (open) glow(cx, cy, 30 + Math.sin(t / 160) * 6, "#6dff8a77");
-        else { for (let k = 10; k < 24; k += 6)box(c, "#c9606a", X + k, Y + 9, 2, 19) }
+        drawDoor(X, Y, got >= need, t);
     } else if (v === ENEMY) {
         const a = t / 170; glow(cx, cy, 24, "#d65cff55");
         for (let k = 0; k < 4; k++) { const q = a + k * Math.PI / 2; poly(c, [[cx, cy], [cx + Math.cos(q) * 16, cy + Math.sin(q) * 16], [cx + Math.cos(q + 1) * 9, cy + Math.sin(q + 1) * 9]], k % 2 ? "#e58bff" : "#b33be0") }
@@ -481,6 +527,7 @@ function draw(t) {
 
 let last = performance.now(), acc = 0;
 function loop(t) {
+    if (inMenu) { last = t; requestAnimationFrame(loop); return }
     const dt = Math.min(t - last, 500); last = t; if (!pausedAt) acc += dt;
     while (!pausedAt && acc >= TICK) {
         acc -= TICK;
@@ -497,5 +544,159 @@ function loop(t) {
     draw(pausedAt || t);
     requestAnimationFrame(loop);
 }
-start(true);
+// ---------- Başarımlar ----------
+const GOALS = { gems: [50, 100, 250, 500, 1000, 5000, 10000], kills: [10, 25, 50, 100, 250, 500, 1000] };
+const BADGE = {
+    gems: { name: "Kristal başarımı", color: "#5ff0d0", paint: c => c.drawImage(gemSprite, 0, 0, 32, 32) },
+    kills: {
+        name: "Düşman başarımı", color: "#d65cff", paint: c => {
+            for (let k = 0; k < 4; k++) { const q = .4 + k * Math.PI / 2; poly(c, [[16, 16], [16 + Math.cos(q) * 16, 16 + Math.sin(q) * 16], [16 + Math.cos(q + 1) * 9, 16 + Math.sin(q + 1) * 9]], k % 2 ? "#e58bff" : "#b33be0") }
+            circle(c, radial(c, 16, 16, 9, "#9a48bd", "#2b0a3a"), 16, 16, 9);
+        }
+    }
+};
+const shown = {};
+function drawBadge(kind) {
+    const level_ = GOALS[kind].filter(n => total(kind) >= n).pop() || 0;
+    if (shown[kind] === level_) return;
+    shown[kind] = level_;
+    const el = document.getElementById("badge-" + kind), c = el.getContext("2d"), b = BADGE[kind];
+    c.setTransform(S, 0, 0, S, 0, 0); c.clearRect(0, 0, 52, 52);
+    c.globalAlpha = level_ ? 1 : .3;
+    rbox(c, "#1c2430", 1, 1, 50, 50, 9);
+    c.strokeStyle = level_ ? b.color : "#3a475a"; c.lineWidth = 2; c.stroke();
+    c.save(); c.translate(13, 4); c.scale(.81, .81); b.paint(c); c.restore();
+    c.fillStyle = "#fff"; c.font = "bold 12px system-ui, sans-serif"; c.textAlign = "center"; c.fillText(level_, 26, 44);
+    el.setAttribute("aria-label", b.name + ": " + level_);
+}
+function drawBadges() { drawBadge("gems"); drawBadge("kills") }
+
+function addStat(kind) {
+    if (!active) return;
+    run[kind]++;
+    if (GOALS[kind].includes(total(kind))) {
+        sfx("badge");
+        drawBadge(kind);
+    }
+}
+
+// ---------- Kayıt sistemi ----------
+const SAVE_KEY = "km-saves";
+const el = id => document.getElementById(id);
+const sameName = (a, b) => a.toLocaleLowerCase("tr") === b.toLocaleLowerCase("tr");
+const isCount = n => Number.isSafeInteger(n) && n >= 0;
+function validPlayer(p) {
+    return p && typeof p.name === "string" && p.name.length > 0 && p.name.length <= 20 && !/\s/.test(p.name)
+        && isCount(p.level) && p.level >= 1 && isCount(p.seed) && p.seed < 2 ** 31
+        && isCount(p.style) && p.style < STYLES.length && isCount(p.gems) && isCount(p.kills);
+}
+function readSaves() {
+    let raw = null;
+    try {
+        raw = localStorage.getItem(SAVE_KEY);
+        return raw ? JSON.parse(raw).filter(validPlayer) : [];
+    } catch (e) {
+        try { if (raw) localStorage.setItem(SAVE_KEY + "-bozuk", raw) } catch (e2) { }
+        return [];
+    }
+}
+const players = readSaves();
+let saveFailed = false;
+function persist() {
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(players)); saveFailed = false }
+    catch (e) { saveFailed = true }
+}
+function saveProgress() {
+    if (!active) return;
+    active.level = level; active.style = style; active.seed = seed;
+    persist();
+}
+
+function message(text) { el("menu-msg").textContent = text }
+function view(id) {
+    for (const v of ["menu-main", "menu-new", "menu-saved"]) el(v).hidden = v !== id;
+    message(saveFailed ? "Uyarı: tarayıcı kayda izin vermiyor. Kaydı indirmeyi unutmayın." : "");
+}
+function openMenu() {
+    if (!pausedAt) togglePause();
+    inMenu = true; space = false; el("snap").classList.remove("on");
+    el("menu").hidden = false; view("menu-main");
+}
+function closeMenu() {
+    inMenu = false; el("menu").hidden = true;
+    if (document.activeElement) document.activeElement.blur();
+    last = performance.now(); acc = 0;
+}
+function play(p) {
+    // Menüden aynı oyuncuyla dönülüyorsa oyun kaldığı andan sürer
+    if (p === active) { closeMenu(); togglePause(); return }
+    active = p; level = p.level; style = p.style; seed = p.seed;
+    held.length = 0; camX = camY = 0;
+    closeMenu();
+    if (style < 0 || !generate()) start(true); else start(false);
+    drawBadges();
+}
+
+el("m-new").onclick = () => { view("menu-new"); el("nick").value = ""; el("nick").focus() };
+el("nick").oninput = () => {
+    const box = el("nick"), clean = box.value.replace(/\s/g, "");
+    if (clean !== box.value) { box.value = clean; message("Nickname boşluk içeremez.") } else message("");
+};
+el("menu-new").onsubmit = e => {
+    e.preventDefault();
+    const name = el("nick").value;
+    if (!name || /\s/.test(name)) return message("Boşluksuz bir nickname yazın.");
+    if (players.some(p => sameName(p.name, name))) return message("Bu nickname kayıtlı. Kayıtlı Oyun'dan devam edin.");
+    const p = { name, level: 1, seed: 0, style: -1, gems: 0, kills: 0 };
+    players.push(p);
+    active = p; level = 1; style = -1; held.length = 0; camX = camY = 0;
+    closeMenu();
+    start(true);
+    drawBadges();
+};
+el("m-saved").onclick = () => {
+    view("menu-saved");
+    el("save-list").replaceChildren(...players.map(p => {
+        const b = document.createElement("button");
+        b.textContent = p.name + " · Bölüm " + p.level;
+        b.onclick = () => play(p);
+        return b;
+    }));
+    if (!players.length) message("Henüz kayıt yok.");
+};
+el("m-download").onclick = () => {
+    if (!players.length) return message("İndirilecek kayıt yok.");
+    const blob = new Blob([JSON.stringify({ game: "crystal-mine", players }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "kayit.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    message("Kayıt dosyası indirildi: kayit.json");
+};
+el("m-upload").onclick = () => el("save-file").click();
+el("save-file").onchange = async () => {
+    const file = el("save-file").files[0];
+    el("save-file").value = "";
+    if (!file) return;
+    try {
+        const data = JSON.parse(await file.text());
+        const list = data.game === "crystal-mine" && data.players.filter(validPlayer);
+        if (!list || !list.length) throw 0;
+        // Dosyadaki isimler güncellenir, diğer kayıtlar olduğu gibi kalır
+        for (const p of list) {
+            const i = players.findIndex(q => sameName(q.name, p.name));
+            if (i < 0) players.push(p); else players[i] = p;
+        }
+        active = null; delete shown.gems; delete shown.kills; drawBadges();
+        persist();
+        message(list.length + " kayıt yüklendi. Kayıtlı Oyun'dan devam edebilirsiniz.");
+    } catch (e) {
+        message("Bu dosya geçerli bir kayıt dosyası değil.");
+    }
+};
+for (const b of document.querySelectorAll(".back")) b.onclick = () => view("menu-main");
+el("menu-btn").onclick = e => { e.target.blur(); openMenu() };
+
+drawBadges();
+resize();
+view("menu-main");
 requestAnimationFrame(loop);
