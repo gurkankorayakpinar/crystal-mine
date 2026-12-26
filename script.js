@@ -323,7 +323,7 @@ for (const b of document.querySelectorAll("[data-d]")) {
     b.onpointerup = b.onpointerleave = b.onpointercancel = () => release(+b.dataset.d);
 }
 const soundBtn = document.getElementById("sound");
-function soundLabel() { soundBtn.textContent = muted ? "Ses: kapalı (S)" : "Ses: açık (S)" }
+function soundLabel() { soundBtn.textContent = muted ? "Ses: Kapalı (S)" : "Ses: Açık (S)" }
 function toggleMute() { muted = !muted; try { localStorage.setItem("km-mute", muted ? "1" : "0") } catch (e) { } soundLabel() }
 soundBtn.onclick = () => { soundBtn.blur(); toggleMute() }; soundLabel();
 snap.onclick = () => { space = !space; snap.classList.toggle("on", space) };
