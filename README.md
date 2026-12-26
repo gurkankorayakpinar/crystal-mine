@@ -10,7 +10,7 @@
 
 - Mevcut haritayı değiştirmek mümkündür.
 
-- Oyun alanı 51 x 27 kare olup, görüş alanı (viewport) ise 34 x 18 kare olarak ayarlanmıştır.
+- Oyun alanı 51 x 27 kare olup, görüş alanı (viewport) ise 34 x 18 kare olacak şekilde ayarlanmıştır.
 
 - Oyundaki tüm kristallerin alınması zorunlu olmayıp, mevcut kristallerin %70'inin alınması yeterlidir.
 
@@ -18,14 +18,12 @@
 
 - Oyundaki toprağın ve metal levhaların köşesinde duran nesneler düşmezken, koyu yeşil renkteki taş parçalarının köşesinde duranlar ise düşmektedir.
 
-- Metal levhalar bomba ile yok edilemez, diğer nesneler ise bomba ile yok edilebilir.
-
-- Oyunda "achievement" sistemi mevcuttur.
+- Metal levhalar bomba ile yok edilemezken, diğer nesneler ise bomba ile yok edilebilir.
 
 - Oyunun zorluk seviyesi sabit bırakılmıştır.
 
 - Oyunda süre sınırı bulunmamakta olup, can hakkı da sınırsızdır.
 
-- Oyuna "otomatik save" sistemi getirilmiş, ayrıca save dosyasının download ve upload edilebilmesi sağlanmıştır.
+- Oyunda "otomatik save" sistemi bulunmakta olup, kayıtlar tarayıcının yerel deposunda (localStorage) tutulmaktadır. Bununla birlikte, kayıt dosyasının download ve upload edilebilmesi de mümkündür.
 
 - Farklı oyuncuların farklı profiller ile oynayabilmeleri mümkündür.

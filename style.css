@@ -107,16 +107,6 @@ canvas {
     display: none !important
 }
 
-#badges {
-    display: flex;
-    gap: 8px
-}
-
-#badges canvas {
-    width: 52px;
-    height: 52px
-}
-
 #menu {
     position: fixed;
     inset: 0;
@@ -151,6 +141,25 @@ canvas {
 #save-list {
     max-height: 50vh;
     overflow-y: auto
+}
+
+.save-row {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: 8px
+}
+
+.save-row button:first-of-type {
+    flex: 1
+}
+
+.save-row.confirm span {
+    width: 100%
+}
+
+.save-row.confirm button {
+    flex: 1
 }
 
 #menu button,

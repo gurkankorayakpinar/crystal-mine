@@ -3,9 +3,10 @@ const EMPTY = 0, DIRT = 1, WALL = 2, CHIP = 3, ROCK = 4, GEM = 5, BOMB = 6, PLAY
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const STYLES = ["Mağara", "Odalar", "Şeritler", "Adalar", "Halkalar", "Labirent"];
 let g, st, dir, rnd, level = 1, seed, style = -1, px, py, need, got, state, exitPos, tick = 0;
-let inMenu = true, active = null; // kayıt sistemi: menü açık mı, hangi oyuncu oynuyor
-const run = { gems: 0, kills: 0 }; // bu bölümde toplananlar; bölüm geçilmeden kayda eklenmez
+let inMenu = true, active = null;
+const run = { gems: 0, kills: 0 };
 const total = kind => active ? active[kind] + run[kind] : 0;
+const score = (gems, kills) => gems + kills * 10;
 
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
 const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
@@ -95,13 +96,10 @@ const SFX = {
     boom: () => { noise(900, .7, .8); tone("sawtooth", 110, 30, .5, .3) },
     open: () => [523, 659, 784].forEach((f, i) => tone("square", f, f, .14, .08, i * .09)),
     win: () => [784, 659, 784, 1047].forEach((f, i) => tone("square", f, f, i < 3 ? .13 : .34, .09, i * .1)),
-    badge: () => { [784, 1047, 1319].forEach((f, i) => tone("triangle", f, f, .16, .22, i * .09)); tone("triangle", 1568, 1568, .6, .25, .27); tone("sine", 3136, 3136, .5, .08, .3) },
     die: () => [392, 294, 220, 147].forEach((f, i) => tone("sawtooth", f, f * .9, .22, .1, .15 + i * .14))
 };
 function flush() { if (ac && !muted) for (const n of sounds) SFX[n](); sounds.clear() }
 
-// Carves one enemy lair at a random spot: a corridor, an L-shaped tunnel or a small room.
-// Returns how many enemies moved in (0 if it did not fit).
 function nest(pockets, left) {
     const kind = ri(0, 3), x = ri(1, W - 2), y = ri(1, H - 2), cells = [];
     const line = (x, y, d, len) => { for (let k = 0; k < len; k++)cells.push([x + DX[d] * k, y + DY[d] * k, d]) };
@@ -115,13 +113,11 @@ function nest(pockets, left) {
     for (const [cx, cy] of cells) {
         if (!inside(cx, cy) || Math.abs(cx - px) + Math.abs(cy - py) < 10) return 0;
         if (g[I(cx, cy)] === WALL || g[I(cx, cy)] === CHIP) return 0;
-        // keep a gap between lairs so they stay separate
         for (let a = -1; a <= 1; a++)for (let b = -1; b <= 1; b++)if (pockets.has(I(cx + a, cy + b))) return 0;
     }
     for (const [cx, cy] of cells) { set(cx, cy, EMPTY); pockets.add(I(cx, cy)) }
     for (const [cx, cy] of cells) if (falls(g[I(cx, cy - 1)])) set(cx, cy - 1, DIRT);
     const k = ri(0, cells.length - 1), spots = [cells[k]];
-    // now and then two share a lair: side by side, or with one tile between them
     if (left > 1 && rnd() < .25) {
         const other = cells[k + ri(1, 2)];
         if (other) spots.push(other);
@@ -164,7 +160,7 @@ function generate() {
         }
         const count = v => g.reduce((n, c) => n + (c === v), 0);
         const within = (v, lo, hi) => { const n = count(v); return n >= lo && n <= hi };
-        if (g[q[q.length - 1]] === GEM) continue; // the exit must not swallow a gem
+        if (g[q[q.length - 1]] === GEM) continue;
         const need70 = Math.ceil(count(GEM) * 7 / 10);
         if (gems < need70 || q.length < 180 || !within(ENEMY, total, total) || !within(ROCK, 40, 125) || !within(BOMB, 7, 19) || !within(GEM, 20, 40)) continue;
         exitPos = q[q.length - 1]; g[exitPos] = EXIT;
@@ -183,9 +179,8 @@ function start(newMap) {
     anim = []; sounds.clear();
     got = 0; state = "play"; queued = -1;
     pausedAt = 0; pauseLabel();
-    run.gems = run.kills = 0; // ölünce ya da harita yeniden başlayınca bu bölümdekiler silinir
+    run.gems = run.kills = 0;
     saveProgress();
-    drawBadges();
     hud();
 }
 
@@ -205,18 +200,23 @@ function togglePause() {
 function falls(v) { return v === ROCK || v === GEM || v === BOMB }
 function round(v) { return v === ROCK || v === GEM || v === BOMB || v === CHIP }
 
+let blast = 0, blastKills = 0;
 function explode(x, y) {
+    blast++;
     sfx("boom");
     const chain = [];
     for (let a = -1; a <= 1; a++)for (let b = -1; b <= 1; b++) {
         const X = x + a, Y = y + b, i = I(X, Y);
-        if (!inside(X, Y) || g[i] === EXIT || g[i] === WALL) continue; // metal plakalar yok edilemez
+        if (!inside(X, Y) || g[i] === EXIT || g[i] === WALL) continue;
         if (g[i] === PLAYER) die();
-        if (!a && !b && g[i] === ENEMY && state !== "gen") addStat("kills");
+        if (!a && !b && g[i] === ENEMY && state !== "gen") blastKills++;
         if ((a || b) && (g[i] === BOMB || g[i] === ENEMY)) chain.push([X, Y]);
         else { g[i] = BOOM; st[i] = 4; anim[i] = null }
     }
     for (const [X, Y] of chain) if (g[I(X, Y)] !== BOOM) explode(X, Y);
+    if (--blast) return;
+    if (state === "play") while (blastKills) { blastKills--; addStat("kills") }
+    blastKills = 0;
 }
 function die() { if (state === "play") { sfx("die"); state = "dead"; endAt = performance.now() } }
 let endAt = 0;
@@ -258,16 +258,13 @@ function enemies() {
         const to = k => i + DX[k] + DY[k] * W, at = k => g[to(k)];
         const pick = list => list[Math.random() * list.length | 0];
         const sides = [left, right].filter(k => at(k) === EMPTY);
-        // a real side opening (a tunnel mouth), not just more open space
         const openings = sides.filter(k => g[to(k) - DX[d] - DY[d] * W] !== EMPTY);
         let n;
-        // Go straight; sometimes turn into a side tunnel. With the player ahead, a side tunnel wins.
         if (at(d) === PLAYER) n = openings.length ? pick(openings) : d;
         else if (at(d) === EMPTY) n = openings.length && Math.random() < .5 ? pick(openings) : d;
         else if (sides.length) n = pick(sides);
         else n = at(back) === EMPTY ? back : [left, right, back].find(k => at(k) === PLAYER);
         if (n === undefined) continue;
-        // Only the enemy's real next step can hurt: passing beside the player is safe.
         if (at(n) === PLAYER) { explode(px, py); continue }
         const j = to(n); g[j] = ENEMY; dir[j] = n; g[i] = EMPTY; moved.add(j); mark(j, i, TICK * 2);
     }
@@ -295,7 +292,7 @@ function win() { if (active) { active.gems += run.gems; active.kills += run.kill
 
 function hud() {
     lv.textContent = level;
-    puan.textContent = total("gems") + total("kills") * 10; // kristal 1, düşman 10 puan
+    puan.textContent = score(total("gems"), total("kills"));
     map.textContent = STYLES[style];
     gem.textContent = got + " / " + need + (got >= need ? " · Kapı açıldı." : "");
 }
@@ -307,14 +304,13 @@ const KEYS = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 addEventListener("pointerdown", unlock);
 addEventListener("keydown", e => {
     unlock();
-    if (inMenu) { // menüde yalnızca M ve ESC oyuna döndürür (nickname yazarken M harftir)
+    if (inMenu) {
         if (active && !e.repeat && (e.code === "Escape" || (e.code === "KeyM" && e.target.id !== "nick"))) { e.preventDefault(); play(active) }
         return;
     }
     if (e.code in KEYS) { e.preventDefault(); if (!e.repeat) press(KEYS[e.code]) }
     else if (e.code === "Space") { e.preventDefault(); space = true }
     else if (e.code === "KeyP") { if (!e.repeat) togglePause() }
-    else if (e.code === "KeyR") start(false);
     else if (e.code === "KeyN") start(true);
     else if (e.code === "Escape") { e.preventDefault(); if (!e.repeat && !pausedAt) selfDestruct() }
     else if (e.code === "KeyM") { if (!e.repeat) openMenu() }
@@ -338,9 +334,7 @@ document.getElementById("pause").onclick = e => { e.target.blur(); togglePause()
 const cv = document.getElementById("c"), ctx = cv.getContext("2d");
 const S = 2;
 let camX = 0, camY = 0, vw = 30, vh = 18;
-// Fixed-size game window; the camera scrolls over the rest of the map.
-// It only gets smaller if the browser window cannot hold it. Tiles keep their size.
-const VIEW_W = 1394, VIEW_H = 738, TILE_PX = 41; // 34 x 18 tiles
+const VIEW_W = 1394, VIEW_H = 738, TILE_PX = 41;
 function resize() {
     const small = innerWidth < 600;
     const parts = ["hud", "wrap", "help", "pad"].map(id => document.getElementById(id));
@@ -380,12 +374,11 @@ const wall = sprite(c => {
     for (const x of [8, 24]) for (const y of [8, 24]) { circle(c, "#222b3b", x + .5, y + .8, 2.2); circle(c, "#c6d3e6", x, y, 1.6) }
 });
 const chip = sprite(c => {
-    // rounded cut stone: the soft corners show why things roll off it
     rbox(c, "#050705", .5, .5, 31, 31, 8);
     rbox(c, linear(c, 4, 2, 28, 30, "#4a5440", "#2e3729", "#181e17"), 2, 2, 28, 28, 7);
     rbox(c, linear(c, 6, 5, 26, 27, "#333c2d", "#20271d"), 5, 5, 22, 22, 5);
     speckle(c, 16, ["#0002", "#fff2", "#0003"], .5, 1.4);
-    speckle(c, 7, ["#6f7d4488", "#56663588"], 1, 2.4); // moss
+    speckle(c, 7, ["#6f7d4488", "#56663588"], 1, 2.4);
     c.lineCap = "round"; c.lineWidth = 1.2;
     c.strokeStyle = "#0d110c"; c.beginPath(); c.moveTo(5, 18); c.lineTo(11, 16); c.lineTo(15, 19); c.moveTo(22, 5); c.lineTo(20, 10); c.lineTo(23, 13); c.stroke();
     c.strokeStyle = "#8d9a7666"; c.beginPath(); c.moveTo(9, 3.5); c.lineTo(22, 3.5); c.moveTo(3.5, 9); c.lineTo(3.5, 20); c.stroke();
@@ -411,7 +404,6 @@ const bomb = sprite(c => {
 
 function glow(x, y, r, col) { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, "#0000"); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2) }
 
-// Kapı: taş kemer; kapalıyken kırmızı kanatlar, açıkken mavi geçit
 const arch = (c, x, y, w, h) => { c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); c.lineTo(x + w, y + h); c.closePath() };
 const doorFrame = sprite(c => {
     arch(c, 1, 0, 30, 32); c.fillStyle = linear(c, 0, 0, 32, 32, "#aab8ce", "#67768f", "#333e52"); c.fill();
@@ -544,43 +536,11 @@ function loop(t) {
     draw(pausedAt || t);
     requestAnimationFrame(loop);
 }
-// ---------- Başarımlar ----------
-const GOALS = { gems: [50, 100, 250, 500, 1000, 5000, 10000], kills: [10, 25, 50, 100, 250, 500, 1000] };
-const BADGE = {
-    gems: { name: "Kristal başarımı", color: "#5ff0d0", paint: c => c.drawImage(gemSprite, 0, 0, 32, 32) },
-    kills: {
-        name: "Düşman başarımı", color: "#d65cff", paint: c => {
-            for (let k = 0; k < 4; k++) { const q = .4 + k * Math.PI / 2; poly(c, [[16, 16], [16 + Math.cos(q) * 16, 16 + Math.sin(q) * 16], [16 + Math.cos(q + 1) * 9, 16 + Math.sin(q + 1) * 9]], k % 2 ? "#e58bff" : "#b33be0") }
-            circle(c, radial(c, 16, 16, 9, "#9a48bd", "#2b0a3a"), 16, 16, 9);
-        }
-    }
-};
-const shown = {};
-function drawBadge(kind) {
-    const level_ = GOALS[kind].filter(n => total(kind) >= n).pop() || 0;
-    if (shown[kind] === level_) return;
-    shown[kind] = level_;
-    const el = document.getElementById("badge-" + kind), c = el.getContext("2d"), b = BADGE[kind];
-    c.setTransform(S, 0, 0, S, 0, 0); c.clearRect(0, 0, 52, 52);
-    c.globalAlpha = level_ ? 1 : .3;
-    rbox(c, "#1c2430", 1, 1, 50, 50, 9);
-    c.strokeStyle = level_ ? b.color : "#3a475a"; c.lineWidth = 2; c.stroke();
-    c.save(); c.translate(13, 4); c.scale(.81, .81); b.paint(c); c.restore();
-    c.fillStyle = "#fff"; c.font = "bold 12px system-ui, sans-serif"; c.textAlign = "center"; c.fillText(level_, 26, 44);
-    el.setAttribute("aria-label", b.name + ": " + level_);
-}
-function drawBadges() { drawBadge("gems"); drawBadge("kills") }
-
 function addStat(kind) {
     if (!active) return;
     run[kind]++;
-    if (GOALS[kind].includes(total(kind))) {
-        sfx("badge");
-        drawBadge(kind);
-    }
 }
 
-// ---------- Kayıt sistemi ----------
 const SAVE_KEY = "km-saves";
 const el = id => document.getElementById(id);
 const sameName = (a, b) => a.toLocaleLowerCase("tr") === b.toLocaleLowerCase("tr");
@@ -628,13 +588,11 @@ function closeMenu() {
     last = performance.now(); acc = 0;
 }
 function play(p) {
-    // Menüden aynı oyuncuyla dönülüyorsa oyun kaldığı andan sürer
     if (p === active) { closeMenu(); togglePause(); return }
     active = p; level = p.level; style = p.style; seed = p.seed;
     held.length = 0; camX = camY = 0;
     closeMenu();
     if (style < 0 || !generate()) start(true); else start(false);
-    drawBadges();
 }
 
 el("m-new").onclick = () => { view("menu-new"); el("nick").value = ""; el("nick").focus() };
@@ -652,25 +610,63 @@ el("menu-new").onsubmit = e => {
     active = p; level = 1; style = -1; held.length = 0; camX = camY = 0;
     closeMenu();
     start(true);
-    drawBadges();
 };
-el("m-saved").onclick = () => {
+function askDelete(p) {
+    const text = document.createElement("span"), yes = document.createElement("button"), no = document.createElement("button");
+    text.textContent = "Silmek istediğinize emin misiniz?";
+    yes.textContent = "Evet";
+    no.textContent = "Hayır";
+    yes.onclick = () => deletePlayer(p);
+    no.onclick = showSaves;
+    showSaves();
+    const target = el("save-list").children[players.indexOf(p)];
+    target.classList.add("confirm");
+    target.replaceChildren(text, yes, no);
+    no.focus();
+}
+function deletePlayer(p) {
+    players.splice(players.indexOf(p), 1);
+    if (p === active) { active = null; hud() }
+    persist();
+    showSaves();
+}
+function showSaves() {
     view("menu-saved");
     el("save-list").replaceChildren(...players.map(p => {
         const b = document.createElement("button");
-        b.textContent = p.name + " · Bölüm " + p.level;
+        b.textContent = p.name + " · Bölüm " + p.level + " · Puan " + score(p.gems, p.kills);
         b.onclick = () => play(p);
-        return b;
+        const del = document.createElement("button");
+        del.textContent = "🗑️";
+        del.title = "Sil";
+        del.setAttribute("aria-label", p.name + " profilini sil");
+        const row = document.createElement("div");
+        row.className = "save-row";
+        del.onclick = () => askDelete(p);
+        row.append(b, del);
+        return row;
     }));
     if (!players.length) message("Henüz kayıt yok.");
-};
-el("m-download").onclick = () => {
+}
+el("m-saved").onclick = showSaves;
+el("m-download").onclick = async () => {
     if (!players.length) return message("İndirilecek kayıt yok.");
     const blob = new Blob([JSON.stringify({ game: "crystal-mine", players }, null, 2)], { type: "application/json" });
+    if (window.showSaveFilePicker) {
+        try {
+            const handle = await showSaveFilePicker({ id: "km-kayit", suggestedName: "save.json", types: [{ description: "Kayıt dosyası", accept: { "application/json": [".json"] } }] });
+            const out = await handle.createWritable();
+            await out.write(blob);
+            await out.close();
+            return message("Kayıt dosyası kaydedildi: " + handle.name);
+        } catch (e) {
+            if (e.name === "AbortError") return message("Kaydetme iptal edildi.");
+        }
+    }
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "kayit.json"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "save.json"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    message("Kayıt dosyası indirildi: kayit.json");
+    message("Kayıt dosyası indirildi: save.json");
 };
 el("m-upload").onclick = () => el("save-file").click();
 el("save-file").onchange = async () => {
@@ -681,12 +677,11 @@ el("save-file").onchange = async () => {
         const data = JSON.parse(await file.text());
         const list = data.game === "crystal-mine" && data.players.filter(validPlayer);
         if (!list || !list.length) throw 0;
-        // Dosyadaki isimler güncellenir, diğer kayıtlar olduğu gibi kalır
         for (const p of list) {
             const i = players.findIndex(q => sameName(q.name, p.name));
             if (i < 0) players.push(p); else players[i] = p;
         }
-        active = null; delete shown.gems; delete shown.kills; drawBadges();
+        active = null;
         persist();
         message(list.length + " kayıt yüklendi. Kayıtlı Oyun'dan devam edebilirsiniz.");
     } catch (e) {
@@ -696,7 +691,10 @@ el("save-file").onchange = async () => {
 for (const b of document.querySelectorAll(".back")) b.onclick = () => view("menu-main");
 el("menu-btn").onclick = e => { e.target.blur(); openMenu() };
 
-drawBadges();
 resize();
 view("menu-main");
 requestAnimationFrame(loop);
+
+document.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+});
