@@ -8,13 +8,17 @@
 
 - Rastgele oluşturulan haritaların "ilerlemeye müsait" olup olmadığı, BFS (Breadth-First Search) algoritması ile kontrol edilmektedir.
 
-- Mevcut haritayı değiştirmek mümkündür.
+- Karakter öldüğünde, harita otomatik olarak değişmektedir.
 
-- Oyun alanı 51 x 27 kare olup, görüş alanı (viewport) ise 34 x 18 kare olacak şekilde ayarlanmıştır.
+- Oyun alanı 51 x 27 kare olup, görüş alanı (viewport) ise 34 x 18 kareden ibarettir.
 
 - Oyundaki tüm kristallerin alınması zorunlu olmayıp, mevcut kristallerin %70'inin alınması yeterlidir.
 
 - Sağında veya solunda toprak bulunmayan kaya parçaları, kristaller ve bombalar üst üste duramazlar.
+
+- Space ve ok tuşları birlikte kullanılarak karakterin etrafındaki toprak veya kristaller alınabilir.
+
+- Karakterin sağından veya solundan düşen kristaller space ve ok tuşlarıyla alınabiliyor iken, üstüne düşen kristaller ise bu yöntemle alınamaz.
 
 - Oyundaki toprağın ve metal levhaların köşesinde duran nesneler düşmezken, koyu yeşil renkteki taş parçalarının köşesinde duranlar ise düşmektedir.
 
@@ -24,6 +28,6 @@
 
 - Oyunda süre sınırı bulunmamakta olup, can hakkı da sınırsızdır.
 
-- Oyunda "otomatik save" sistemi bulunmakta olup, kayıtlar tarayıcının yerel deposunda (localStorage) tutulmaktadır. Bununla birlikte, kayıt dosyasının download ve upload edilebilmesi de mümkündür.
+- Oyunda "otomatik save" sistemi bulunmakta olup, kayıtlar tarayıcının yerel deposunda (localStorage) tutulmakla birlikte kayıt dosyasının download ve upload edilebilmesi de mümkündür.
 
 - Farklı oyuncuların farklı profiller ile oynayabilmeleri mümkündür.

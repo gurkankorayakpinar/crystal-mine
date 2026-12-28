@@ -275,6 +275,7 @@ function movePlayer(d, snap) {
     if (d === 1 || d === 3) facing = d;
     const x = px + DX[d], y = py + DY[d], i = I(x, y), v = g[i], from = I(px, py);
     let go = false;
+    if (v === GEM && d === 0 && st[i] === 2) { pushing = 0; return } // üstüne düşen kristal alınamaz
     if (v === EMPTY) { go = !snap }
     else if (v === DIRT || v === GEM) { if (v === GEM) { got++; addStat("gems"); sfx("gem"); if (got === need) sfx("open") } else sfx("dig"); g[i] = EMPTY; st[i] = 0; go = !snap }
     else if (v === EXIT) {
@@ -311,7 +312,6 @@ addEventListener("keydown", e => {
     if (e.code in KEYS) { e.preventDefault(); if (!e.repeat) press(KEYS[e.code]) }
     else if (e.code === "Space") { e.preventDefault(); space = true }
     else if (e.code === "KeyP") { if (!e.repeat) togglePause() }
-    else if (e.code === "KeyN") start(true);
     else if (e.code === "Escape") { e.preventDefault(); if (!e.repeat && !pausedAt) selfDestruct() }
     else if (e.code === "KeyM") { if (!e.repeat) openMenu() }
     else if (e.code === "KeyS") { if (!e.repeat) toggleMute() }
@@ -327,7 +327,6 @@ function soundLabel() { soundBtn.textContent = muted ? "Ses: Kapalı (S)" : "Ses
 function toggleMute() { muted = !muted; try { localStorage.setItem("km-mute", muted ? "1" : "0") } catch (e) { } soundLabel() }
 soundBtn.onclick = () => { soundBtn.blur(); toggleMute() }; soundLabel();
 snap.onclick = () => { space = !space; snap.classList.toggle("on", space) };
-document.getElementById("new").onclick = e => { e.target.blur(); start(true) };
 document.getElementById("boom").onclick = e => { e.target.blur(); if (!pausedAt) selfDestruct() };
 document.getElementById("pause").onclick = e => { e.target.blur(); togglePause() };
 
@@ -531,7 +530,7 @@ function loop(t) {
         physics(); if (tick % 2 === 0) enemies();
         hud();
     }
-    if (!pausedAt && state === "dead" && t - endAt > 1200) { held.length = 0; start(false) }
+    if (!pausedAt && state === "dead" && t - endAt > 1200) { held.length = 0; start(true); acc = 0; last = performance.now() }
     flush();
     draw(pausedAt || t);
     requestAnimationFrame(loop);
