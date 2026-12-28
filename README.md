@@ -18,7 +18,7 @@
 
 - Space ve ok tuşları birlikte kullanılarak karakterin etrafındaki toprak veya kristaller alınabilir.
 
-- Karakterin sağından veya solundan düşen kristaller space ve ok tuşlarıyla alınabiliyor iken, üstüne düşen kristaller ise bu yöntemle alınamaz.
+- Karakterin sağından veya solundan düşen kristaller "space" ve "ok tuşları" birlikte kullanılarak alınabiliyor olup, üstüne düşen kristaller ise bu yöntemle alınamaz.
 
 - Oyundaki toprağın ve metal levhaların köşesinde duran nesneler düşmezken, koyu yeşil renkteki taş parçalarının köşesinde duranlar ise düşmektedir.
 
