@@ -6,9 +6,9 @@
 
 - Haritalar rastgele bir şekilde oluşturulmakta olup, 6 farklı harita biçimi (cave, rooms, stripes, islands, rings, maze) bulunmaktadır.
 
-- Rastgele oluşturulan haritaların "ilerlemeye müsait" olup olmadığı, BFS (Breadth-First Search) algoritması ile kontrol edilmektedir.
+- Rastgele oluşturulan haritalarda hem tüm kristallere hem de kapıya ulaşmanın mümkün olup olmadığı, BFS (Breadth-First Search) algoritması ile kontrol edilmektedir.
 
-- Karakter öldüğünde, harita otomatik olarak değişmektedir.
+- Karakter öldüğünde veya oyun kapandığında, harita değişmektedir.
 
 - Oyun alanı 51 x 27 kare olup, görüş alanı (viewport) ise 34 x 18 kareden ibarettir.
 

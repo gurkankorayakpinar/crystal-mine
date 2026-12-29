@@ -150,20 +150,19 @@ function generate() {
         for (let n = 0; n < 3000 && foes; n++) foes -= nest(pockets, foes);
         for (let n = 0; n < 30; n++) { tick++; physics() }
         if (g[I(px, py)] !== PLAYER) continue;
-        const seen = new Map([[I(px, py), 0]]), q = [I(px, py)]; let gems = 0;
-        for (let h = 0; h < q.length; h++) {
-            const i = q[h];
-            for (let d = 0; d < 4; d++) {
-                const j = i + DX[d] + DY[d] * W, v = g[j];
-                if (!seen.has(j) && !pockets.has(j) && (v === EMPTY || v === DIRT || v === GEM)) { seen.set(j, seen.get(i) + 1); q.push(j); if (v === GEM) gems++ }
-            }
+        // Düşman koridorları da yol sayılır; kaya, bomba ve duvarlar sayılmaz.
+        const q = [I(px, py)], seen = new Set(q); let gems = 0;
+        for (const i of q) for (let d = 0; d < 4; d++) {
+            const j = i + DX[d] + DY[d] * W, v = g[j];
+            if (!seen.has(j) && (v === EMPTY || v === DIRT || v === GEM || v === ENEMY)) { seen.add(j); q.push(j); if (v === GEM) gems++ }
         }
+        const end = q[q.length - 1];
         const count = v => g.reduce((n, c) => n + (c === v), 0);
         const within = (v, lo, hi) => { const n = count(v); return n >= lo && n <= hi };
-        if (g[q[q.length - 1]] === GEM) continue;
+        if (g[end] === GEM || g[end] === ENEMY) continue;
         const need70 = Math.ceil(count(GEM) * 7 / 10);
-        if (gems < need70 || q.length < 180 || !within(ENEMY, total, total) || !within(ROCK, 40, 125) || !within(BOMB, 7, 19) || !within(GEM, 20, 40)) continue;
-        exitPos = q[q.length - 1]; g[exitPos] = EXIT;
+        if (gems < count(GEM) || q.length < 180 || !within(ENEMY, total, total) || !within(ROCK, 40, 125) || !within(BOMB, 7, 19) || !within(GEM, 20, 40)) continue;
+        exitPos = end; g[exitPos] = EXIT;
         need = need70;
         return true;
     }
@@ -270,7 +269,7 @@ function enemies() {
     }
 }
 
-let pushing = 0, facing = 1;
+let pushing = 0, pushCell = -1, facing = 1;
 function movePlayer(d, snap) {
     if (d === 1 || d === 3) facing = d;
     const x = px + DX[d], y = py + DY[d], i = I(x, y), v = g[i], from = I(px, py);
@@ -282,6 +281,7 @@ function movePlayer(d, snap) {
         if (got >= need && !snap) { g[from] = EMPTY; px = x; py = y; win(); return }
     } else if (v === ENEMY) { die(); explode(x, y); return }
     else if ((v === ROCK || v === BOMB) && !DY[d] && !snap && st[i] === 0 && g[i + DX[d]] === EMPTY) {
+        if (i !== pushCell) { pushCell = i; pushing = 0 }
         if (++pushing > 1) { g[i + DX[d]] = v; st[i + DX[d]] = 0; mark(i + DX[d], i, TICK); g[i] = EMPTY; go = true; pushing = 0 }
         return go ? step(i, from, x, y) : 0;
     }
@@ -318,15 +318,10 @@ addEventListener("keydown", e => {
 });
 addEventListener("keyup", e => { if (e.code in KEYS) release(KEYS[e.code]); if (e.code === "Space") space = false });
 addEventListener("blur", () => { held.length = 0; space = false });
-for (const b of document.querySelectorAll("[data-d]")) {
-    b.onpointerdown = e => { e.preventDefault(); press(+b.dataset.d) };
-    b.onpointerup = b.onpointerleave = b.onpointercancel = () => release(+b.dataset.d);
-}
 const soundBtn = document.getElementById("sound");
 function soundLabel() { soundBtn.textContent = muted ? "Ses: Kapalı (S)" : "Ses: Açık (S)" }
 function toggleMute() { muted = !muted; try { localStorage.setItem("km-mute", muted ? "1" : "0") } catch (e) { } soundLabel() }
 soundBtn.onclick = () => { soundBtn.blur(); toggleMute() }; soundLabel();
-snap.onclick = () => { space = !space; snap.classList.toggle("on", space) };
 document.getElementById("boom").onclick = e => { e.target.blur(); if (!pausedAt) selfDestruct() };
 document.getElementById("pause").onclick = e => { e.target.blur(); togglePause() };
 
@@ -335,13 +330,11 @@ const S = 2;
 let camX = 0, camY = 0, vw = 30, vh = 18;
 const VIEW_W = 1394, VIEW_H = 738, TILE_PX = 41;
 function resize() {
-    const small = innerWidth < 600;
-    const parts = ["hud", "wrap", "help", "pad"].map(id => document.getElementById(id));
+    const parts = ["hud", "wrap", "help"].map(id => document.getElementById(id));
     const set = w => parts.forEach(p => p.style.maxWidth = w);
-    if (small) { set(""); vw = 15; vh = 13; cv.width = vw * T * S; cv.height = vh * T * S; return }
     const wide = Math.min(VIEW_W, innerWidth - 24);
     set(wide + 4 + "px");
-    const others = [parts[0], parts[2], parts[3]].reduce((n, p) => n + (p.offsetHeight ? p.offsetHeight + 8 : 0), 0);
+    const others = [parts[0], parts[2]].reduce((n, p) => n + (p.offsetHeight ? p.offsetHeight + 8 : 0), 0);
     const high = Math.min(VIEW_H, Math.max(200, innerHeight - others - 24));
     vw = wide / TILE_PX; vh = high / TILE_PX;
     cv.width = Math.round(vw * T * S); cv.height = Math.round(vh * T * S);
@@ -576,9 +569,11 @@ function view(id) {
     for (const v of ["menu-main", "menu-new", "menu-saved"]) el(v).hidden = v !== id;
     message(saveFailed ? "Uyarı: tarayıcı kayda izin vermiyor. Kaydı indirmeyi unutmayın." : "");
 }
+let wasPaused = false;
 function openMenu() {
+    if (!inMenu) wasPaused = !!pausedAt;
     if (!pausedAt) togglePause();
-    inMenu = true; space = false; el("snap").classList.remove("on");
+    inMenu = true; space = false;
     el("menu").hidden = false; view("menu-main");
 }
 function closeMenu() {
@@ -587,11 +582,11 @@ function closeMenu() {
     last = performance.now(); acc = 0;
 }
 function play(p) {
-    if (p === active) { closeMenu(); togglePause(); return }
+    if (p === active) { closeMenu(); if (!wasPaused) togglePause(); return }
     active = p; level = p.level; style = p.style; seed = p.seed;
     held.length = 0; camX = camY = 0;
     closeMenu();
-    if (style < 0 || !generate()) start(true); else start(false);
+    start(true);
 }
 
 el("m-new").onclick = () => { view("menu-new"); el("nick").value = ""; el("nick").focus() };

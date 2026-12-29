@@ -19,8 +19,7 @@ body {
 
 #hud,
 #help,
-#wrap,
-#pad {
+#wrap {
     width: 100%;
     max-width: 1220px
 }
@@ -44,8 +43,7 @@ button {
     border-radius: 6px;
     padding: 6px 12px;
     font: inherit;
-    cursor: pointer;
-    touch-action: none
+    cursor: pointer
 }
 
 button:active,
@@ -76,31 +74,6 @@ canvas {
 #help {
     color: #8fa0b5;
     font-size: 13px
-}
-
-#pad {
-    display: none;
-    justify-content: space-between;
-    align-items: center
-}
-
-#dirs {
-    display: grid;
-    grid-template-columns: repeat(3, 56px);
-    grid-auto-rows: 48px;
-    gap: 4px
-}
-
-#snap {
-    width: 96px;
-    height: 96px;
-    border-radius: 50%
-}
-
-@media (pointer:coarse) {
-    #pad {
-        display: flex
-    }
 }
 
 [hidden] {
@@ -165,8 +138,7 @@ canvas {
 #menu button,
 #nick {
     padding: 10px 12px;
-    flex-shrink: 0;
-    touch-action: manipulation
+    flex-shrink: 0
 }
 
 #nick {
