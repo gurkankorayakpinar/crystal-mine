@@ -2,7 +2,7 @@ const W = 51, H = 27, T = 32, TICK = 125;
 const EMPTY = 0, DIRT = 1, WALL = 2, CHIP = 3, ROCK = 4, GEM = 5, BOMB = 6, PLAYER = 7, EXIT = 8, ENEMY = 9, BOOM = 10;
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const STYLES = ["Mağara", "Odalar", "Şeritler", "Adalar", "Halkalar", "Labirent"];
-let g, st, dir, rnd, level = 1, seed, style = -1, px, py, need, got, state, exitPos, tick = 0;
+let g, st, dir, rnd, level = 1, seed, style = -1, px, py, need, gemCount, gemStart, got, state, exitPos, tick = 0;
 let inMenu = true, active = null;
 const run = { gems: 0, kills: 0 };
 const total = kind => active ? active[kind] + run[kind] : 0;
@@ -151,19 +151,18 @@ function generate() {
         for (let n = 0; n < 30; n++) { tick++; physics() }
         if (g[I(px, py)] !== PLAYER) continue;
         // Düşman koridorları da yol sayılır; kaya, bomba ve duvarlar sayılmaz.
-        const q = [I(px, py)], seen = new Set(q); let gems = 0;
+        const q = [I(px, py)], seen = new Set(q); let gems = 0, reached = 0;
         for (const i of q) for (let d = 0; d < 4; d++) {
             const j = i + DX[d] + DY[d] * W, v = g[j];
-            if (!seen.has(j) && (v === EMPTY || v === DIRT || v === GEM || v === ENEMY)) { seen.add(j); q.push(j); if (v === GEM) gems++ }
+            if (!seen.has(j) && (v === EMPTY || v === DIRT || v === GEM || v === ENEMY)) { seen.add(j); q.push(j); if (v === GEM) gems++; if (v === ENEMY) reached++ }
         }
         const end = q[q.length - 1];
         const count = v => g.reduce((n, c) => n + (c === v), 0);
         const within = (v, lo, hi) => { const n = count(v); return n >= lo && n <= hi };
         if (g[end] === GEM || g[end] === ENEMY) continue;
-        const need70 = Math.ceil(count(GEM) * 7 / 10);
-        if (gems < count(GEM) || q.length < 180 || !within(ENEMY, total, total) || !within(ROCK, 40, 125) || !within(BOMB, 7, 19) || !within(GEM, 20, 40)) continue;
+        if (gems < count(GEM) || reached < count(ENEMY) || q.length < 180 || !within(ENEMY, total, total) || !within(ROCK, 40, 125) || !within(BOMB, 7, 19) || !within(GEM, 20, 40)) continue;
         exitPos = end; g[exitPos] = EXIT;
-        need = need70;
+        gemStart = gemCount = count(GEM); need = doorNeed(gemCount);
         return true;
     }
     return false;
@@ -196,6 +195,17 @@ function togglePause() {
     pauseLabel();
 }
 
+// Kapı için sayaçtaki kristallerin %80'i gerekir, ama başlangıcın yarısından az olamaz (yukarı yuvarlanır).
+function doorNeed(n) { return Math.max(Math.ceil(n * 4 / 5), Math.ceil(gemStart / 2)) }
+// Patlayan kristaller sayaçtan düşer; başlangıcın yarısından azı kalırsa karakter patlar.
+function checkGems() {
+    const closed = got < need;
+    gemCount = got + g.reduce((n, c) => n + (c === GEM), 0);
+    need = doorNeed(gemCount);
+    if (gemCount * 2 < gemStart) selfDestruct();
+    else if (closed && got >= need) sfx("open");
+}
+function collectGem() { got++; addStat("gems"); sfx("gem"); if (got === need) sfx("open") }
 function falls(v) { return v === ROCK || v === GEM || v === BOMB }
 function round(v) { return v === ROCK || v === GEM || v === BOMB || v === CHIP }
 
@@ -234,8 +244,9 @@ function physics() {
             continue;
         }
         if (st[i] === 2) {
+            if (u === PLAYER && v === GEM && state === "play") { g[i] = EMPTY; st[i] = 0; collectGem(); continue } // kafaya düşen kristal alınır
             if (u !== EMPTY) sfx("land");
-            if (u === PLAYER || u === ENEMY) { explode(x, y + 1); continue }
+            if (u === ENEMY || (u === PLAYER && v !== GEM)) { explode(x, y + 1); continue } // kristal karakteri öldürmez
             if (u === BOMB) { explode(x, y + 1); continue }
             if (v === BOMB) { explode(x, y); continue }
         }
@@ -274,12 +285,12 @@ function movePlayer(d, snap) {
     if (d === 1 || d === 3) facing = d;
     const x = px + DX[d], y = py + DY[d], i = I(x, y), v = g[i], from = I(px, py);
     let go = false;
-    if (v === GEM && d === 0 && st[i] === 2) { pushing = 0; return } // üstüne düşen kristal alınamaz
     if (v === EMPTY) { go = !snap }
-    else if (v === DIRT || v === GEM) { if (v === GEM) { got++; addStat("gems"); sfx("gem"); if (got === need) sfx("open") } else sfx("dig"); g[i] = EMPTY; st[i] = 0; go = !snap }
+    else if (v === DIRT || v === GEM) { if (v === GEM) collectGem(); else sfx("dig"); g[i] = EMPTY; st[i] = 0; go = !snap }
     else if (v === EXIT) {
         if (got >= need && !snap) { g[from] = EMPTY; px = x; py = y; win(); return }
     } else if (v === ENEMY) { die(); explode(x, y); return }
+    else if (v === BOOM) { if (!snap) { g[from] = EMPTY; px = x; py = y; g[i] = PLAYER; explode(x, y); return } } // aleve giren karakter patlayarak ölür
     else if ((v === ROCK || v === BOMB) && !DY[d] && !snap && st[i] === 0 && g[i + DX[d]] === EMPTY) {
         if (i !== pushCell) { pushCell = i; pushing = 0 }
         if (++pushing > 1) { g[i + DX[d]] = v; st[i + DX[d]] = 0; mark(i + DX[d], i, TICK); g[i] = EMPTY; go = true; pushing = 0 }
@@ -295,7 +306,7 @@ function hud() {
     lv.textContent = level;
     puan.textContent = score(total("gems"), total("kills"));
     map.textContent = STYLES[style];
-    gem.textContent = got + " / " + need + (got >= need ? " · Kapı açıldı." : "");
+    gem.textContent = got + " / " + gemCount + (got >= need ? " · Kapı açıldı." : "");
 }
 
 const held = []; let queued = -1, space = false;
@@ -521,6 +532,7 @@ function loop(t) {
             if (d >= 0) movePlayer(d, space); else pushing = 0;
         }
         physics(); if (tick % 2 === 0) enemies();
+        if (state === "play") checkGems();
         hud();
     }
     if (!pausedAt && state === "dead" && t - endAt > 1200) { held.length = 0; start(true); acc = 0; last = performance.now() }
